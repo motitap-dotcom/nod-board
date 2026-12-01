@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>השואלת</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;700;900&display=swap">
+<style>
+:root{
+  --bg:#0b0d10; --fg:#ffffff; --muted:#9aa4b2; --line:#2a313b;
+  --yes:#1fbf5b; --no:#e5484d; --hi:#ffd60a;
+  --c1:#ffd60a; --c2:#4cc9f0; --c3:#ff8fab; --c4:#b8f35d; --c5:#ffa94d; --c6:#c3a6ff; --c7:#f8f9fa; --c8:#63e6be;
+  --font:"Rubik","Arial Hebrew","Segoe UI",Arial,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.app{height:100%;display:flex;flex-direction:column;gap:12px;padding-block:12px;max-width:900px;margin:0 auto}
+.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.crumb{flex:1;min-width:0;font-size:1.05rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbtn{background:transparent;color:var(--fg);border:2px solid var(--line);border-radius:10px;font:500 1rem var(--font);padding:8px 12px;cursor:pointer}
+.tbtn.on{border-color:var(--yes);color:var(--yes)}
+.tbtn:focus-visible,.big:focus-visible,.ans:focus-visible{outline:4px solid var(--hi);outline-offset:3px}
+.card{flex:1;min-height:0;border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;color:#0b0d10;cursor:pointer;user-select:none;transition:background .2s}
+.card .q{font-weight:900;font-size:clamp(3rem,16vw,9rem);line-height:1.05;text-wrap:balance}
+.card .sub{font-weight:500;font-size:clamp(1.1rem,4.5vw,1.8rem);margin-top:14px;opacity:.85}
+.card .count{font-weight:500;font-size:1rem;margin-top:18px;opacity:.7;font-variant-numeric:tabular-nums}
+.answers{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ans{border:0;border-radius:18px;font:900 clamp(1.6rem,7vw,2.6rem) var(--font);padding:22px 8px;cursor:pointer;color:#0b0d10}
+.ans.yes{background:var(--yes)} .ans.no{background:var(--no);color:#fff}
+.ans small{display:block;font-weight:500;font-size:clamp(.85rem,3.2vw,1.05rem);margin-top:4px}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.big{background:#1b2028;color:var(--fg);border:2px solid var(--line);border-radius:14px;font:700 1.2rem var(--font);padding:14px 18px;cursor:pointer}
+.panel{flex:1;min-height:0;overflow:auto;border:2px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.panel h2{margin:0;font-size:1.5rem}
+.panel p{margin:0;color:var(--muted);line-height:1.5}
+label{display:flex;flex-direction:column;gap:6px;font-weight:500}
+input[type=text],select,textarea{font:500 1.15rem var(--font);background:#141920;color:var(--fg);border:2px solid var(--line);border-radius:10px;padding:10px;direction:rtl}
+textarea{min-height:90px}
+.log{display:flex;flex-direction:column;gap:8px}
+.log div{display:flex;gap:12px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.log time{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.warn{background:#3a2a00;color:var(--hi);border-radius:12px;padding:12px;font-weight:500;line-height:1.45}
+.said{font-weight:900;font-size:clamp(2.4rem,11vw,6rem);line-height:1.1;text-align:center;text-wrap:balance;color:var(--hi)}
+/* camera strip */
+.cam{display:none;align-items:center;gap:10px;border:2px solid var(--line);border-radius:14px;padding:6px 10px}
+.cam.on{display:flex}
+.cam video{width:64px;height:64px;object-fit:cover;border-radius:10px;transform:scaleX(-1);background:#000}
+.cam .st{flex:1;min-width:0;font-weight:500;font-size:1rem}
+.meter{display:flex;gap:6px;align-items:center;font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{width:70px;height:10px;background:#1b2028;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--hi)}
+.flash{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .25s}
+@media (prefers-reduced-motion:reduce){.card,.flash{transition:none}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="top">
+    <button class="tbtn" id="homeBtn" type="button">ראשי</button>
+    <button class="tbtn" id="backBtn" type="button">חזרה</button>
+    <div class="crumb" id="crumb"></div>
+    <button class="tbtn" id="camBtn" type="button">מצלמה</button>
+    <button class="tbtn" id="askBtn" type="button">שאלה שלי</button>
+    <button class="tbtn" id="logBtn" type="button">יומן</button>
+    <button class="tbtn" id="setBtn" type="button">הגדרות</button>
+  </div>
+  <div class="cam" id="cam">
+    <video id="video" playsinline muted></video>
+    <div class="st" id="camSt">מפעיל מצלמה...</div>
+    <div class="meter">ראש <span class="bar"><i id="mHead"></i></span></div>
+    <div class="meter">עיניים <span class="bar"><i id="mEye"></i></span></div>
+  </div>
+  <div id="view" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:12px"></div>
+</div>
+<div class="flash" id="flash"></div>
+
+<script>
+// ===== content =====
+const PAIN_LEVEL = [{t:"קצת"},{t:"הרבה"},{t:"מאוד מאוד"}];
+const TREE = {t:"מה את רוצה להגיד?", kids:[
+  {t:"כואב לי", kids:[
+    {t:"ראש",kids:PAIN_LEVEL},{t:"צוואר וגרון",kids:PAIN_LEVEL},{t:"חזה",kids:PAIN_LEVEL},{t:"בטן",kids:PAIN_LEVEL},
+    {t:"גב",kids:PAIN_LEVEL},{t:"ידיים",kids:PAIN_LEVEL},{t:"רגליים",kids:PAIN_LEVEL},{t:"ישבן",kids:PAIN_LEVEL},{t:"במקום אחר",kids:PAIN_LEVEL}
+  ]},
+  {t:"הגוף שלי", kids:[
+    {t:"קשה לי לנשום"},{t:"יש לי ליחה, צריך שאיבה"},{t:"להפוך אותי"},{t:"להרים לי את הראש"},{t:"להוריד לי את הראש"},
+    {t:"חם לי"},{t:"קר לי"},{t:"יבש לי בפה"},{t:"מגרד לי"},{t:"צריך להחליף אותי"},{t:"בחילה"},{t:"הצינור באף מפריע לי"}
+  ]},
+  {t:"מה אני מרגישה", kids:[
+    {t:"אני מפחדת"},{t:"אני עצובה"},{t:"אני עייפה, רוצה לישון"},{t:"משעמם לי"},{t:"אני בסדר"},{t:"אני אוהבת אתכם"},{t:"אני רוצה הביתה"}
+  ]},
+  {t:"לקרוא למישהו", kids:"PEOPLE"},
+  {t:"החדר", kids:[
+    {t:"לכבות את האור"},{t:"להדליק את האור"},{t:"שקט, יותר מדי רעש"},{t:"לשים מוזיקה"},{t:"לשים תפילה"},{t:"משקפיים"},{t:"לפתוח את הווילון"}
+  ]},
+  {t:"לאיית מילה", kids:"SPELL"}
+]};
+const BASE_PEOPLE = ["האחות","הרופא"];
+const LETTER_GROUPS = [["א","ב","ג","ד","ה"],["ו","ז","ח","ט","י"],["כ","ל","מ","נ","ס"],["ע","פ","צ","ק"],["ר","ש","ת"]];
+const COLORS = ["--c1","--c2","--c3","--c4","--c5","--c6","--c7","--c8"];
+
+// ===== settings =====
+const DEF = {delay:3500, rate:0.85, auto:true, people:"", voice:"", title:"אמא", nod:true, shake:true, blink:true, sens:"mid", blinkMs:800};
+let S = Object.assign({}, DEF);
+try{ Object.assign(S, JSON.parse(localStorage.getItem("shoelet_s")||"{}")); }catch(e){}
+function saveS(){ try{ localStorage.setItem("shoelet_s", JSON.stringify(S)); }catch(e){} }
+let LOG = [];
+try{ LOG = JSON.parse(localStorage.getItem("shoelet_log")||"[]"); }catch(e){}
+function saveLog(){ try{ localStorage.setItem("shoelet_log", JSON.stringify(LOG.slice(-300))); }catch(e){} }
+const esc = s => String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// ===== speech =====
+let voices = [];
+function loadVoices(){ voices = (window.speechSynthesis && speechSynthesis.getVoices()) || []; }
+if("speechSynthesis" in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+function heVoice(){ const he = voices.filter(v=>/^he|^iw/i.test(v.lang)); return he.find(v=>v.name===S.voice) || he[0] || null; }
+let speaking = false;
+function speak(text, done){
+  if(!("speechSynthesis" in window)){ done && setTimeout(done, 600); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const v = heVoice(); if(v){ u.voice = v; u.lang = v.lang; } else { u.lang = "he-IL"; }
+  u.rate = S.rate; u.volume = 1;
+  speaking = true;
+  let fired = false; const fin = ()=>{ if(!fired){ fired=true; speaking=false; done && done(); } };
+  u.onend = fin; u.onerror = fin;
+  setTimeout(fin, 1200 + text.length*140/S.rate);
+  speechSynthesis.speak(u);
+}
+
+let lock=null;
+async function keepAwake(){ try{ lock = await navigator.wakeLock.request("screen"); }catch(e){} }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") keepAwake(); });
+
+// ===== flow =====
+const view = document.getElementById("view");
+const crumb = document.getElementById("crumb");
+let path = [], idx = 0, timer = null, spelled = "";
+let onYes = null, onNo = null;     // what a detected gesture does on the current screen
+
+function kidsOf(node){
+  if(node.kids==="PEOPLE"){
+    const extra = (S.people||"").split(",").map(s=>s.trim()).filter(Boolean);
+    return BASE_PEOPLE.concat(extra).map(n=>({t:n}));
+  }
+  if(node.kids==="SPELL"){
+    return LETTER_GROUPS.map(g=>({t:g.join(" "), group:g})).concat([{t:"סיימתי את המילה", endSpell:true},{t:"למחוק אות", del:true}]);
+  }
+  if(node.group) return node.group.map(l=>({t:l, letter:l}));
+  return node.kids;
+}
+function current(){ return path.length ? path[path.length-1] : TREE; }
+function stop(){ clearTimeout(timer); timer=null; if("speechSynthesis" in window) speechSynthesis.cancel(); speaking=false; }
+function sentence(){
+  const names = path.map(n=>n.t); if(!names.length) return "";
+  if(names[0]==="כואב לי") return "כואב לי ב" + (names[1]||"") + (names[2] ? ", " + names[2] : "");
+  if(names[0]==="לקרוא למישהו") return "תקראו ל" + (names[1]||"");
+  return names[names.length-1];
+}
+function showMenu(){
+  stop();
+  const kids = kidsOf(current());
+  if(idx >= kids.length) idx = 0;
+  const k = kids[idx];
+  crumb.textContent = path.length ? path.map(n=>n.t).join(" ‹ ") : TREE.t;
+  const color = getComputedStyle(document.documentElement).getPropertyValue(COLORS[idx % COLORS.length]);
+  const spellLine = (path[0] && path[0].kids==="SPELL") ? `<div class="sub">עד עכשיו: ${esc(spelled || "(ריק)")}</div>` : "";
+  view.innerHTML = `
+    <div class="card" id="card" style="background:${color}" role="button" aria-live="polite">
+      <div class="q">${esc(k.t)}</div>${spellLine}
+      <div class="count">${idx+1} מתוך ${kids.length}</div>
+    </div>
+    <div class="answers">
+      <button class="ans yes" id="yesBtn" type="button">כן<small>היא הנהנה</small></button>
+      <button class="ans no" id="noBtn" type="button">לא, הבא<small>היא לא הנהנה</small></button>
+    </div>`;
+  onYes = ()=>choose(k); onNo = next;
+  document.getElementById("yesBtn").onclick = onYes;
+  document.getElementById("noBtn").onclick = onNo;
+  document.getElementById("card").onclick = onYes;
+  speak(k.t + "?", ()=>{ if(S.auto) timer = setTimeout(next, S.delay + (camOn ? 1500 : 0)); });
+}
+function next(){ stop(); idx++; showMenu(); }
+function choose(k){
+  stop();
+  if(k.letter){ spelled += k.letter; path.pop(); idx = 0; speak(k.letter); setTimeout(showMenu, 900); return; }
+  if(k.del){ spelled = spelled.slice(0,-1); idx = 0; speak("נמחק"); setTimeout(showMenu, 800); return; }
+  if(k.endSpell){ confirmMsg(spelled ? "המילה: " + spelled : ""); return; }
+  path.push(k); idx = 0;
+  const kids = kidsOf(k);
+  if(kids && kids.length){ showMenu(); } else { confirmMsg(sentence()); }
+}
+function confirmMsg(msg){
+  stop();
+  if(!msg){ goHome(); return; }
+  crumb.textContent = "לוודא";
+  view.innerHTML = `
+    <div class="panel" style="justify-content:center;align-items:center;border:0">
+      <div class="said">${esc(msg)}</div>
+      <p style="font-size:1.3rem">זה מה שרצית להגיד?</p>
+    </div>
+    <div class="answers">
+      <button class="ans yes" id="okBtn" type="button">כן, נכון</button>
+      <button class="ans no" id="redoBtn" type="button">לא, מההתחלה</button>
+    </div>`;
+  onYes = ()=>said(msg); onNo = goHome;
+  document.getElementById("okBtn").onclick = onYes;
+  document.getElementById("redoBtn").onclick = onNo;
+  speak(S.title + " אומרת: " + msg + ". נכון?");
+}
+function said(msg){
+  stop(); onYes = null; onNo = null;
+  const now = new Date();
+  LOG.push({t: now.toISOString(), m: msg}); saveLog();
+  crumb.textContent = "היא אמרה";
+  view.innerHTML = `
+    <div class="panel" style="justify-content:center;align-items:center;border:0">
+      <div class="said">${esc(msg)}</div>
+      <p style="font-size:1.2rem">${now.toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-digit"})}</p>
+    </div>
+    <div class="row">
+      <button class="big" id="sayAgain" type="button">להשמיע שוב</button>
+      <button class="big" id="newMsg" type="button">משהו נוסף</button>
+    </div>`;
+  document.getElementById("sayAgain").onclick = ()=>speak(msg);
+  document.getElementById("newMsg").onclick = goHome;
+  speak(msg);
+  spelled = "";
+}
+function goHome(){ stop(); path = []; idx = 0; spelled = ""; showMenu(); }
+function back(){ stop(); if(path.length){ path.pop(); } idx = 0; showMenu(); }
+
+function askView(){
+  stop(); onYes = null; onNo = null;
+  crumb.textContent = "שאלה שלי";
+  view.innerHTML = `
+    <div class="panel">
+      <h2>שאלת כן או לא</h2>
+      <p>כתבו שאלה. הטלפון יקריא אותה לה בקול, והיא תענה בהנהון.</p>
+      <label for="qText">השאלה<textarea id="qText" placeholder="למשל: את רוצה שאקרא לך תהילים?"></textarea></label>
+      <div class="row"><button class="big" id="qGo" type="button">להקריא לה</button></div>
+      <div class="said" id="qShow" style="font-size:clamp(2rem,9vw,4.5rem)"></div>
+      <div class="said" id="qAns" style="font-size:clamp(2rem,9vw,4rem)"></div>
+    </div>
+    <div class="answers">
+      <button class="ans yes" id="qYes" type="button">היא אמרה כן</button>
+      <button class="ans no" id="qNo" type="button">היא אמרה לא</button>
+    </div>`;
+  const qt = document.getElementById("qText");
+  const record = (a)=>{ const q = qt.value.trim(); document.getElementById("qAns").textContent = a; if(q){ LOG.push({t:new Date().toISOString(), m:"שאלה: " + q + " - " + a}); saveLog(); } speak(a); };
+  document.getElementById("qGo").onclick = ()=>{ const q = qt.value.trim(); if(!q) return; document.getElementById("qShow").textContent = q; document.getElementById("qAns").textContent = ""; speak(q); onYes = ()=>record("כן"); onNo = ()=>record("לא"); };
+  document.getElementById("qYes").onclick = ()=>record("כן");
+  document.getElementById("qNo").onclick = ()=>record("לא");
+}
+function logView(){
+  stop(); onYes = null; onNo = null;
+  crumb.textContent = "יומן - מה היא אמרה";
+  const rows = LOG.slice().reverse().map(r=>{
+    const d = new Date(r.t);
+    return `<div><time>${d.toLocaleDateString("he-IL",{day:"2-digit",month:"2-digit"})} ${d.toLocaleTimeString("he-IL",{hour:"2-digit",minute:"2-digit"})}</time><span>${esc(r.m)}</span></div>`;
+  }).join("");
+  view.innerHTML = `<div class="panel"><h2>יומן</h2><p>נשמר רק בטלפון הזה.</p><div class="log">${rows || "<p>עוד לא נאמר כלום.</p>"}</div></div>`;
+}
+function sel(id, opts, cur){ return `<select id="${id}">` + opts.map(([v,t])=>`<option value="${v}" ${String(cur)===String(v)?"selected":""}>${t}</option>`).join("") + `</select>`; }
+function setView(){
+  stop(); onYes = null; onNo = null;
+  crumb.textContent = "הגדרות";
+  const he = voices.filter(v=>/^he|^iw/i.test(v.lang));
+  const opts = he.map(v=>`<option ${v.name===S.voice?"selected":""}>${esc(v.name)}</option>`).join("");
+  view.innerHTML = `
+    <div class="panel">
+      ${he.length ? "" : `<div class="warn">אין בטלפון הזה קול עברי, ולכן ההקראה לא תעבוד. באנדרואיד: הגדרות > מערכת > שפה > המרת טקסט לדיבור > מנוע Google > להתקין עברית.</div>`}
+      <label for="sVoice">הקול<select id="sVoice">${opts || "<option>אין קול עברי</option>"}</select></label>
+      <label for="sRate">מהירות הדיבור${sel("sRate",[["0.7","לאט"],["0.85","רגיל-איטי"],["1","רגיל"]],S.rate)}</label>
+      <label for="sAuto">מעבר אוטומטי בין אפשרויות${sel("sAuto",[["1","כן - עובר לבד, עונים רק על כן"],["0","לא - לוחצים הבא בעצמנו"]],S.auto?1:0)}</label>
+      <label for="sDelay">כמה זמן לחכות לתשובה${sel("sDelay",[["2500","2.5 שניות"],["3500","3.5 שניות"],["5000","5 שניות"],["7000","7 שניות"]],S.delay)}</label>
+      <h2>מצלמה</h2>
+      <p>הטלפון עומד מול הפנים שלה, במרחק של זרוע. המצלמה מזהה תנועה ועונה במקומכם. התמונה לא נשמרת ולא נשלחת לשום מקום.</p>
+      <label for="sNod">הנהון = כן${sel("sNod",[["1","פעיל"],["0","כבוי"]],S.nod?1:0)}</label>
+      <label for="sShake">ניעור ראש לצדדים = לא${sel("sShake",[["1","פעיל"],["0","כבוי"]],S.shake?1:0)}</label>
+      <label for="sBlink">עצימת עיניים ארוכה = כן${sel("sBlink",[["1","פעיל"],["0","כבוי"]],S.blink?1:0)}</label>
+      <label for="sBlinkMs">כמה זמן לעצום עיניים${sel("sBlinkMs",[["600","חצי שנייה"],["800","קרוב לשנייה"],["1200","יותר משנייה"]],S.blinkMs)}</label>
+      <label for="sSens">רגישות לתנועת ראש${sel("sSens",[["high","גבוהה - תנועה קטנה מספיקה"],["mid","בינונית"],["low","נמוכה - רק תנועה ברורה"]],S.sens)}</label>
+      <h2>כללי</h2>
+      <label for="sTitle">איך לקרוא לה בהקראה ("... אומרת")<input type="text" id="sTitle" value="${esc(S.title)}"></label>
+      <label for="sPeople">שמות לרשימת "לקרוא למישהו" (מופרדים בפסיק)<input type="text" id="sPeople" value="${esc(S.people)}" placeholder="למשל: הילדים, הנכדים, המטפלת"></label>
+      <div class="row"><button class="big" id="sSave" type="button">שמירה</button><button class="big" id="sTest" type="button">בדיקת קול</button></div>
+    </div>`;
+  document.getElementById("sSave").onclick = ()=>{
+    const g = id=>document.getElementById(id).value;
+    S.voice = g("sVoice"); S.rate = parseFloat(g("sRate")); S.auto = g("sAuto")==="1"; S.delay = parseInt(g("sDelay"),10);
+    S.nod = g("sNod")==="1"; S.shake = g("sShake")==="1"; S.blink = g("sBlink")==="1"; S.blinkMs = parseInt(g("sBlinkMs"),10); S.sens = g("sSens");
+    S.title = g("sTitle").trim() || "אמא"; S.people = g("sPeople");
+    saveS(); goHome();
+  };
+  document.getElementById("sTest").onclick = ()=>speak("שלום, אני שואלת שאלות. תהנהני כן או לא.");
+}
+
+// ===== camera: nod / shake / long blink =====
+let camOn = false, landmarker = null, video = document.getElementById("video"), lastVideoTime = -1;
+const camEl = document.getElementById("cam"), camSt = document.getElementById("camSt"), camBtn = document.getElementById("camBtn");
+const mHead = document.getElementById("mHead"), mEye = document.getElementById("mEye");
+const hist = [];          // {t, pitch, yaw}
+let closedSince = 0, cooldownUntil = 0;
+const SENS = {high:4, mid:7, low:11};   // degrees of movement needed
+
+async function startCam(){
+  camEl.classList.add("on"); camSt.textContent = "מפעיל מצלמה...";
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user", width:{ideal:640}, height:{ideal:480}}, audio:false});
+    video.srcObject = stream; await video.play();
+  }catch(e){ camSt.textContent = "אין גישה למצלמה. צריך לאשר מצלמה בדפדפן."; return; }
+  if(!landmarker){
+    camSt.textContent = "טוען זיהוי פנים (פעם ראשונה לוקח כמה שניות)...";
+    try{
+      const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
+      const fileset = await vision.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+      landmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
+        baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate:"GPU" },
+        runningMode:"VIDEO", numFaces:1, outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true
+      });
+    }catch(e){ camSt.textContent = "זיהוי הפנים לא נטען. בדקו אינטרנט ונסו שוב."; return; }
+  }
+  camOn = true; camBtn.classList.add("on");
+  requestAnimationFrame(loop);
+}
+function stopCam(){
+  camOn = false; camBtn.classList.remove("on"); camEl.classList.remove("on");
+  const s = video.srcObject; if(s) s.getTracks().forEach(t=>t.stop()); video.srcObject = null;
+}
+function flash(color){ const f = document.getElementById("flash"); f.style.background = color; f.style.opacity = .45; setTimeout(()=>f.style.opacity = 0, 350); }
+function fire(kind){
+  cooldownUntil = performance.now() + 1800; hist.length = 0; closedSince = 0;
+  if(kind==="yes" && onYes){ flash("var(--yes)"); onYes(); }
+  else if(kind==="no" && onNo){ flash("var(--no)"); onNo(); }
+}
+function loop(){
+  if(!camOn) return;
+  const now = performance.now();
+  if(video.readyState >= 2 && video.currentTime !== lastVideoTime){
+    lastVideoTime = video.currentTime;
+    const r = landmarker.detectForVideo(video, now);
+    if(r.faceLandmarks && r.faceLandmarks.length){
+      // head angles from the face's transform matrix (column-major 4x4)
+      const d = r.facialTransformationMatrixes[0].data;
+      const pitch = Math.atan2(d[6], d[10]) * 180/Math.PI;
+      const yaw = Math.asin(Math.max(-1, Math.min(1, -d[2]))) * 180/Math.PI;
+      hist.push({t:now, pitch, yaw});
+      while(hist.length && now - hist[0].t > 1400) hist.shift();
+      const bs = r.faceBlendshapes[0].categories;
+      const blink = Math.min(bs.find(c=>c.categoryName==="eyeBlinkLeft").score, bs.find(c=>c.categoryName==="eyeBlinkRight").score);
+      mEye.style.width = Math.round(blink*100) + "%";
+      const P = hist.map(h=>h.pitch), Y = hist.map(h=>h.yaw);
+      const thr = SENS[S.sens] || 7;
+      const pRange = Math.max(...P) - Math.min(...P), yRange = Math.max(...Y) - Math.min(...Y);
+      mHead.style.width = Math.min(100, Math.round(Math.max(pRange, yRange) / thr * 100)) + "%";
+      camSt.textContent = speaking ? "רואה את הפנים ✓ (מחכה שתסיים השאלה)" : "רואה את הפנים ✓";
+      const ready = now > cooldownUntil && !speaking && hist.length > 8;
+      if(ready){
+        // nod: head went down and came back up (or up-down) by at least thr, with little sideways movement
+        const pMinI = P.indexOf(Math.min(...P)), pMaxI = P.indexOf(Math.max(...P));
+        const ends = (arr, i, sgn) => sgn*(arr[0]-arr[i]) > thr*0.5 && sgn*(arr[arr.length-1]-arr[i]) > thr*0.5;
+        const isNod = pRange > thr && yRange < pRange*0.7 && (ends(P, pMinI, 1) || ends(P, pMaxI, -1));
+        const yMinI = Y.indexOf(Math.min(...Y)), yMaxI = Y.indexOf(Math.max(...Y));
+        const isShake = yRange > thr*1.3 && pRange < yRange*0.7 && (ends(Y, yMinI, 1) || ends(Y, yMaxI, -1));
+        if(S.nod && isNod) fire("yes");
+        else if(S.shake && isShake) fire("no");
+        // long blink
+        if(blink > 0.55){ if(!closedSince) closedSince = now; else if(S.blink && now - closedSince > S.blinkMs) fire("yes"); }
+        else closedSince = 0;
+      } else if(blink <= 0.55) closedSince = 0;
+    } else {
+      camSt.textContent = "לא רואה פנים - לכוון את הטלפון אליה";
+      hist.length = 0; mHead.style.width = "0"; mEye.style.width = "0";
+    }
+  }
+  requestAnimationFrame(loop);
+}
+camBtn.onclick = ()=>{ camOn || camEl.classList.contains("on") ? stopCam() : startCam(); };
+
+document.getElementById("homeBtn").onclick = goHome;
+document.getElementById("backBtn").onclick = back;
+document.getElementById("askBtn").onclick = askView;
+document.getElementById("logBtn").onclick = logView;
+document.getElementById("setBtn").onclick = setView;
+
+view.innerHTML = `
+  <div class="panel" style="justify-content:center;align-items:center;text-align:center">
+    <div class="said" style="color:var(--fg)">השואלת</div>
+    <p style="font-size:1.25rem;max-width:36ch">הטלפון שואל אותה בקול, אפשרות אחרי אפשרות. כשהיא מהנהנת - לוחצים <b style="color:var(--yes)">כן</b>. אפשר להפעיל מצלמה שתזהה את ההנהון לבד.</p>
+    <div class="row">
+      <button class="ans yes" id="startBtn" type="button" style="padding:22px 34px">להתחיל</button>
+      <button class="ans" id="startCamBtn" type="button" style="padding:22px 26px;background:var(--c2)">להתחיל עם מצלמה</button>
+    </div>
+  </div>`;
+document.getElementById("startBtn").onclick = ()=>{ keepAwake(); loadVoices(); goHome(); };
+document.getElementById("startCamBtn").onclick = ()=>{ keepAwake(); loadVoices(); startCam(); goHome(); };
+</script>
+</body>
+</html>
