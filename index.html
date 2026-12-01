@@ -55,6 +55,10 @@ textarea{min-height:90px}
 .meter{display:flex;gap:6px;align-items:center;font-size:.85rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .bar{width:70px;height:10px;background:#1b2028;border-radius:6px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--hi)}
+.lwords{display:flex;flex-direction:column;gap:8px}
+.lrow{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}
+.lrow b{font-size:1.4rem}
+.lrow span{color:var(--muted);font-variant-numeric:tabular-nums}
 .flash{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .25s}
 @media (prefers-reduced-motion:reduce){.card,.flash{transition:none}}
 </style>
@@ -66,6 +70,7 @@ textarea{min-height:90px}
     <button class="tbtn" id="backBtn" type="button">חזרה</button>
     <div class="crumb" id="crumb"></div>
     <button class="tbtn" id="camBtn" type="button">מצלמה</button>
+    <button class="tbtn" id="lipBtn" type="button">שפתיים</button>
     <button class="tbtn" id="askBtn" type="button">שאלה שלי</button>
     <button class="tbtn" id="logBtn" type="button">יומן</button>
     <button class="tbtn" id="setBtn" type="button">הגדרות</button>
@@ -356,12 +361,13 @@ function loop(){
       const bs = r.faceBlendshapes[0].categories;
       const blink = Math.min(bs.find(c=>c.categoryName==="eyeBlinkLeft").score, bs.find(c=>c.categoryName==="eyeBlinkRight").score);
       mEye.style.width = Math.round(blink*100) + "%";
+      if(lipRec) lipRec.push(lipFeature(bs));
       const P = hist.map(h=>h.pitch), Y = hist.map(h=>h.yaw);
       const thr = SENS[S.sens] || 7;
       const pRange = Math.max(...P) - Math.min(...P), yRange = Math.max(...Y) - Math.min(...Y);
       mHead.style.width = Math.min(100, Math.round(Math.max(pRange, yRange) / thr * 100)) + "%";
       camSt.textContent = speaking ? "רואה את הפנים ✓ (מחכה שתסיים השאלה)" : "רואה את הפנים ✓";
-      const ready = now > cooldownUntil && !speaking && hist.length > 8;
+      const ready = now > cooldownUntil && !speaking && !lipBusy && hist.length > 8;
       if(ready){
         // nod: head went down and came back up (or up-down) by at least thr, with little sideways movement
         const pMinI = P.indexOf(Math.min(...P)), pMaxI = P.indexOf(Math.max(...P));
@@ -382,6 +388,97 @@ function loop(){
   }
   requestAnimationFrame(loop);
 }
+// ===== personal lip reading: teach her words, then recognize by mouth movement =====
+const MOUTH = ["jawOpen","mouthClose","mouthFunnel","mouthPucker","mouthLeft","mouthRight","mouthSmileLeft","mouthSmileRight","mouthFrownLeft","mouthFrownRight","mouthStretchLeft","mouthStretchRight","mouthRollLower","mouthRollUpper","mouthShrugLower","mouthShrugUpper","mouthPressLeft","mouthPressRight","mouthLowerDownLeft","mouthLowerDownRight","mouthUpperUpLeft","mouthUpperUpRight"];
+let LIP = {words:["כן","לא","מים","כואב","הביתה","אחות","להפוך","תודה"], samples:{}};
+try{ Object.assign(LIP, JSON.parse(localStorage.getItem("shoelet_lip")||"{}")); }catch(e){}
+function saveLip(){ try{ localStorage.setItem("shoelet_lip", JSON.stringify(LIP)); }catch(e){} }
+let lipRec = null, lipBusy = false;
+function lipFeature(cats){ const m = {}; cats.forEach(c=>m[c.categoryName]=c.score); return MOUTH.map(n=>Math.round((m[n]||0)*1000)/1000); }
+function recordClip(ms){ return new Promise(res=>{ lipRec = []; lipBusy = true; setTimeout(()=>{ const f = lipRec || []; lipRec = null; lipBusy = false; cooldownUntil = performance.now() + 1200; res(trimClip(f)); }, ms); }); }
+function trimClip(f){ // keep the part where the mouth moves
+  if(f.length < 6) return f;
+  const e = f.map((v,i)=> i ? v.reduce((s,x,j)=>s+Math.abs(x-f[i-1][j]),0) : 0);
+  const th = Math.max(...e) * 0.15; let a = 0, b = f.length-1;
+  while(a < b && e[a] < th) a++; while(b > a && e[b] < th) b--;
+  return f.slice(Math.max(0,a-3), Math.min(f.length, b+4));
+}
+function dtw(A,B){
+  const n = A.length, m = B.length; if(!n || !m) return Infinity;
+  let prev = new Float64Array(m+1).fill(Infinity); prev[0] = 0;
+  for(let i=1;i<=n;i++){
+    const cur = new Float64Array(m+1).fill(Infinity);
+    for(let j=1;j<=m;j++){
+      let d = 0; for(let k=0;k<A[i-1].length;k++){ const x = A[i-1][k]-B[j-1][k]; d += x*x; }
+      cur[j] = Math.sqrt(d) + Math.min(prev[j], cur[j-1], prev[j-1]);
+    }
+    prev = cur;
+  }
+  return prev[m] / (n+m);
+}
+function classify(clip, skip){
+  const out = [];
+  for(const w of LIP.words){
+    let best = Infinity;
+    (LIP.samples[w]||[]).forEach((s,i)=>{ if(skip && skip.w===w && skip.i===i) return; best = Math.min(best, dtw(clip, s)); });
+    if(best < Infinity) out.push({w, d:best});
+  }
+  return out.sort((a,b)=>a.d-b.d);
+}
+function selfTest(){ let ok = 0, n = 0; for(const w of LIP.words) (LIP.samples[w]||[]).forEach((s,i)=>{ const r = classify(s,{w,i}); if(r.length){ n++; if(r[0].w===w) ok++; } }); return {ok, n}; }
+function waitSpeak(t){ return new Promise(r=>speak(t, r)); }
+function lipView(){
+  stop(); onYes = null; onNo = null;
+  crumb.textContent = "קריאת שפתיים";
+  if(!camOn){
+    view.innerHTML = `<div class="panel" style="justify-content:center;align-items:center;text-align:center">
+      <h2>קריאת שפתיים צריכה מצלמה</h2>
+      <p>להעמיד את הטלפון מול הפנים שלה, במרחק זרוע, שהפה ייראה טוב.</p>
+      <button class="ans yes" id="lipCam" type="button" style="padding:18px 30px">להפעיל מצלמה</button></div>`;
+    document.getElementById("lipCam").onclick = async ()=>{ keepAwake(); loadVoices(); await startCam(); lipView(); };
+    return;
+  }
+  const t = selfTest();
+  const rows = LIP.words.map((w,i)=>`<div class="lrow"><b>${esc(w)}</b><span>${(LIP.samples[w]||[]).length}/5</span>
+    <button class="big" type="button" data-rec="${i}">ללמד</button><button class="tbtn" type="button" data-clr="${i}">מחיקה</button></div>`).join("");
+  view.innerHTML = `<div class="panel">
+    <h2>קריאת שפתיים - הטלפון לומד אותה</h2>
+    <p><b>ללמד:</b> לוחצים "ללמד" ליד מילה. הטלפון אומר "תגידי: מים", והיא אומרת את המילה בשפתיים. כ-5 פעמים לכל מילה.<br>
+    <b>לזהות:</b> היא אומרת מילה בשפתיים, הטלפון מנחש ושואל אותה אם צדק.</p>
+    <div class="said" id="lipOut" style="font-size:clamp(2rem,9vw,4rem)"></div>
+    <div class="row"><button class="ans yes" id="lipGo" type="button" style="padding:18px 30px">לזהות מילה</button></div>
+    <p>${t.n ? `בדיקה עצמית: ${t.ok} מתוך ${t.n} דוגמאות זוהו נכון (${Math.round(100*t.ok/t.n)}%). מעל 70% - אפשר לסמוך יותר.` : "עוד אין דוגמאות. מתחילים מ-3 מילים: כן, לא, מים."}</p>
+    <div class="lwords">${rows}</div>
+    <label for="lipWords">המילים (מופרדות בפסיק)<input type="text" id="lipWords" value="${esc(LIP.words.join(", "))}"></label>
+    <div class="row"><button class="big" id="lipSaveW" type="button">שמירת המילים</button></div>
+  </div>`;
+  view.querySelectorAll("[data-rec]").forEach(b=>b.onclick = ()=>teach(LIP.words[+b.dataset.rec]));
+  view.querySelectorAll("[data-clr]").forEach(b=>b.onclick = ()=>{ delete LIP.samples[LIP.words[+b.dataset.clr]]; saveLip(); lipView(); });
+  document.getElementById("lipGo").onclick = recognize;
+  document.getElementById("lipSaveW").onclick = ()=>{ LIP.words = document.getElementById("lipWords").value.split(",").map(s=>s.trim()).filter(Boolean); saveLip(); lipView(); };
+}
+async function teach(w){
+  const out = document.getElementById("lipOut");
+  out.textContent = "תגידי: " + w; await waitSpeak("תגידי: " + w);
+  out.textContent = "עכשיו - " + w;
+  const clip = await recordClip(2500);
+  if(clip.length < 6){ out.textContent = "לא נקלט. לבדוק שהפנים בתמונה ולנסות שוב"; return; }
+  (LIP.samples[w] = LIP.samples[w] || []).push(clip);
+  if(LIP.samples[w].length > 8) LIP.samples[w].shift();
+  saveLip(); lipView();
+  document.getElementById("lipOut").textContent = "נשמר: " + w + " (" + LIP.samples[w].length + ")";
+}
+async function recognize(){
+  const out = document.getElementById("lipOut");
+  out.textContent = "תגידי מילה..."; await waitSpeak("תגידי מילה");
+  const clip = await recordClip(2500);
+  const r = classify(clip);
+  if(!r.length){ out.textContent = "קודם ללמד כמה מילים"; return; }
+  if(clip.length < 6){ out.textContent = "לא ראיתי תנועה של הפה. לנסות שוב"; return; }
+  confirmMsg(r[0].w);
+}
+document.getElementById("lipBtn").onclick = lipView;
+
 camBtn.onclick = ()=>{ camOn || camEl.classList.contains("on") ? stopCam() : startCam(); };
 
 document.getElementById("homeBtn").onclick = goHome;
