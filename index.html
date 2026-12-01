@@ -126,18 +126,44 @@ function loadVoices(){ voices = (window.speechSynthesis && speechSynthesis.getVo
 if("speechSynthesis" in window){ loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 function heVoice(){ const he = voices.filter(v=>/^he|^iw/i.test(v.lang)); return he.find(v=>v.name===S.voice) || he[0] || null; }
 let speaking = false;
-function speak(text, done){
-  if(!("speechSynthesis" in window)){ done && setTimeout(done, 600); return; }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  const v = heVoice(); if(v){ u.voice = v; u.lang = v.lang; } else { u.lang = "he-IL"; }
-  u.rate = S.rate; u.volume = 1;
-  speaking = true;
-  let fired = false; const fin = ()=>{ if(!fired){ fired=true; speaking=false; done && done(); } };
-  u.onend = fin; u.onerror = fin;
-  setTimeout(fin, 1200 + text.length*140/S.rate);
-  speechSynthesis.speak(u);
+// recorded Hebrew voice for every fixed sentence (works on any phone); the phone's own voice only for free text
+let AUD = {};
+fetch("audio/manifest.json").then(r=>r.json()).then(j=>{ AUD = j; }).catch(()=>{});
+const player = new Audio(); let seqId = 0;
+function ttsSpeak(text){
+  return new Promise(res=>{
+    if(!("speechSynthesis" in window)){ setTimeout(res, 600); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    const v = heVoice(); if(v){ u.voice = v; u.lang = v.lang; } else { u.lang = "he-IL"; }
+    u.rate = S.rate; u.volume = 1;
+    let fired = false; const fin = ()=>{ if(!fired){ fired = true; res(); } };
+    u.onend = fin; u.onerror = fin; setTimeout(fin, 1200 + text.length*140/S.rate);
+    speechSynthesis.speak(u);
+  });
 }
+function playFile(src){
+  return new Promise(res=>{
+    let fired = false; const fin = ()=>{ if(!fired){ fired = true; res(); } };
+    player.onended = fin; player.onerror = fin;
+    player.src = src; player.playbackRate = S.rate < 0.8 ? 0.85 : (S.rate > 0.95 ? 1.1 : 1);
+    const p = player.play(); if(p) p.catch(fin);
+    setTimeout(fin, 15000);
+  });
+}
+function speakParts(parts, done){
+  const my = ++seqId; speaking = true;
+  if("speechSynthesis" in window) speechSynthesis.cancel();
+  (async ()=>{
+    for(const raw of parts){
+      if(my !== seqId) return;
+      const t = String(raw).trim(); if(!t) continue;
+      if(AUD[t]) await playFile(AUD[t]); else await ttsSpeak(t);
+    }
+    if(my === seqId){ speaking = false; done && done(); }
+  })();
+}
+function speak(text, done){ speakParts([text], done); }
+function hush(){ seqId++; player.pause(); if("speechSynthesis" in window) speechSynthesis.cancel(); speaking = false; }
 
 let lock=null;
 async function keepAwake(){ try{ lock = await navigator.wakeLock.request("screen"); }catch(e){} }
@@ -161,7 +187,7 @@ function kidsOf(node){
   return node.kids;
 }
 function current(){ return path.length ? path[path.length-1] : TREE; }
-function stop(){ clearTimeout(timer); timer=null; if("speechSynthesis" in window) speechSynthesis.cancel(); speaking=false; }
+function stop(){ clearTimeout(timer); timer=null; hush(); }
 function sentence(){
   const names = path.map(n=>n.t); if(!names.length) return "";
   if(names[0]==="כואב לי") return "כואב לי ב" + (names[1]||"") + (names[2] ? ", " + names[2] : "");
@@ -217,7 +243,7 @@ function confirmMsg(msg){
   onYes = ()=>said(msg); onNo = goHome;
   document.getElementById("okBtn").onclick = onYes;
   document.getElementById("redoBtn").onclick = onNo;
-  speak(S.title + " אומרת: " + msg + ". נכון?");
+  speakParts([S.title + " אומרת", msg, "נכון?"]);
 }
 function said(msg){
   stop(); onYes = null; onNo = null;
@@ -280,7 +306,7 @@ function setView(){
   const opts = he.map(v=>`<option ${v.name===S.voice?"selected":""}>${esc(v.name)}</option>`).join("");
   view.innerHTML = `
     <div class="panel">
-      ${he.length ? "" : `<div class="warn">אין בטלפון הזה קול עברי, ולכן ההקראה לא תעבוד. באנדרואיד: הגדרות > מערכת > שפה > המרת טקסט לדיבור > מנוע Google > להתקין עברית.</div>`}
+      <p>כל השאלות הקבועות מוקראות בקול מוקלט, בכל טלפון. רק "שאלה שלי" (טקסט חופשי) נקראת בקול של הטלפון${he.length ? "" : ", ובטלפון הזה אין קול עברי - אז השאלה תוצג רק על המסך"}.</p>
       <label for="sVoice">הקול<select id="sVoice">${opts || "<option>אין קול עברי</option>"}</select></label>
       <label for="sRate">מהירות הדיבור${sel("sRate",[["0.7","לאט"],["0.85","רגיל-איטי"],["1","רגיל"]],S.rate)}</label>
       <label for="sAuto">מעבר אוטומטי בין אפשרויות${sel("sAuto",[["1","כן - עובר לבד, עונים רק על כן"],["0","לא - לוחצים הבא בעצמנו"]],S.auto?1:0)}</label>
@@ -459,7 +485,7 @@ function lipView(){
 }
 async function teach(w){
   const out = document.getElementById("lipOut");
-  out.textContent = "תגידי: " + w; await waitSpeak("תגידי: " + w);
+  out.textContent = "תגידי: " + w; await new Promise(r=>speakParts(["תגידי", w], r));
   out.textContent = "עכשיו - " + w;
   const clip = await recordClip(2500);
   if(clip.length < 6){ out.textContent = "לא נקלט. לבדוק שהפנים בתמונה ולנסות שוב"; return; }
