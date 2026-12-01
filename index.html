@@ -80,6 +80,7 @@ textarea{min-height:90px}
     <div class="st" id="camSt">מפעיל מצלמה...</div>
     <div class="meter">ראש <span class="bar"><i id="mHead"></i></span></div>
     <div class="meter">עיניים <span class="bar"><i id="mEye"></i></span></div>
+    <button class="tbtn" id="flipBtn" type="button">החלפת מצלמה</button>
   </div>
   <div id="view" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:12px"></div>
 </div>
@@ -334,6 +335,14 @@ function setView(){
 }
 
 // ===== camera: nod / shake / long blink =====
+let facing = "user";
+try{ facing = localStorage.getItem("shoelet_facing") || "user"; }catch(e){}
+document.getElementById("flipBtn").onclick = ()=>{
+  facing = facing === "user" ? "environment" : "user";
+  try{ localStorage.setItem("shoelet_facing", facing); }catch(e){}
+  hist.length = 0; lastVideoTime = -1;
+  if(camOn){ camOn = false; startCam(); }
+};
 let camOn = false, landmarker = null, video = document.getElementById("video"), lastVideoTime = -1;
 const camEl = document.getElementById("cam"), camSt = document.getElementById("camSt"), camBtn = document.getElementById("camBtn");
 const mHead = document.getElementById("mHead"), mEye = document.getElementById("mEye");
@@ -344,8 +353,10 @@ const SENS = {high:4, mid:7, low:11};   // degrees of movement needed
 async function startCam(){
   camEl.classList.add("on"); camSt.textContent = "מפעיל מצלמה...";
   try{
-    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user", width:{ideal:640}, height:{ideal:480}}, audio:false});
+    const old = video.srcObject; if(old) old.getTracks().forEach(t=>t.stop());
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:facing, width:{ideal:640}, height:{ideal:480}}, audio:false});
     video.srcObject = stream; await video.play();
+    video.style.transform = facing === "user" ? "scaleX(-1)" : "none";
   }catch(e){ camSt.textContent = "אין גישה למצלמה. צריך לאשר מצלמה בדפדפן."; return; }
   if(!landmarker){
     camSt.textContent = "טוען זיהוי פנים (פעם ראשונה לוקח כמה שניות)...";
